@@ -56,11 +56,11 @@ func ResponsesToAnthropic(resp *ResponsesResponse, model string) *AnthropicRespo
 				Input: sanitizeAnthropicToolUseInput(item.Name, item.Arguments),
 			})
 		case "web_search_call":
-			toolUseID := "srvtoolu_" + item.ID
-			query := ""
-			if item.Action != nil {
-				query = item.Action.Query
+			query, ok := webSearchCallQuery(item.Action)
+			if !ok {
+				continue
 			}
+			toolUseID := "srvtoolu_" + item.ID
 			inputJSON, _ := json.Marshal(map[string]string{"query": query})
 			blocks = append(blocks, AnthropicContentBlock{
 				Type:  "server_tool_use",
@@ -636,7 +636,9 @@ func resToAnthHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEv
 
 	// Handle web_search_call → synthesize server_tool_use + web_search_tool_result blocks.
 	if evt.Item.Type == "web_search_call" && evt.Item.Status == "completed" {
-		return resToAnthHandleWebSearchDone(evt, state)
+		if query, ok := webSearchCallQuery(evt.Item.Action); ok {
+			return resToAnthHandleWebSearchDone(evt, query, state)
+		}
 	}
 
 	// Capture encrypted_content on reasoning item done (often only present here).
@@ -652,18 +654,37 @@ func resToAnthHandleOutputItemDone(evt *ResponsesStreamEvent, state *ResponsesEv
 	return nil
 }
 
+// webSearchCallQuery returns the query of a web_search_call that ran a search.
+//
+// Anthropic's web_search server tool only models searches, and its input is
+// always a non-empty query. A Responses web_search_call can also be open_page
+// or find_in_page, which carry a URL and no query. Turning those into a
+// server_tool_use with an empty query reports a search that never happened and
+// breaks gateways that convert the block back into a Responses action, so such
+// calls produce no block at all.
+func webSearchCallQuery(action *WebSearchAction) (string, bool) {
+	if action == nil {
+		return "", false
+	}
+	if query := strings.TrimSpace(action.Query); query != "" {
+		return action.Query, true
+	}
+	for _, query := range action.Queries {
+		if strings.TrimSpace(query) != "" {
+			return query, true
+		}
+	}
+	return "", false
+}
+
 // resToAnthHandleWebSearchDone converts an OpenAI web_search_call output item
 // into Anthropic server_tool_use + web_search_tool_result content block pairs.
 // This allows Claude Code to count the searches performed.
-func resToAnthHandleWebSearchDone(evt *ResponsesStreamEvent, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
+func resToAnthHandleWebSearchDone(evt *ResponsesStreamEvent, query string, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
 	var events []AnthropicStreamEvent
 	events = append(events, closeCurrentBlock(state)...)
 
 	toolUseID := "srvtoolu_" + evt.Item.ID
-	query := ""
-	if evt.Item.Action != nil {
-		query = evt.Item.Action.Query
-	}
 	inputJSON, _ := json.Marshal(map[string]string{"query": query})
 
 	// Emit server_tool_use block (start + stop).
