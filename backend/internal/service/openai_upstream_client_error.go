@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // openAIUpstreamClientErrorFallbackType 是上游没给 error.type 时的兜底值。
@@ -36,6 +37,19 @@ func isOpenAIDeterministicClientError(statusCode int) bool {
 // upstreamMsg 由调用方传入，调用方已做过 sanitizeUpstreamErrorMessage 与
 // redactAgentIdentitySensitiveBody；这里不重复清洗，也不回落读取原始 body 的
 // message，避免绕开那两道脱敏。
+// writeOpenAIContextLengthExceededError writes the OpenAI Responses shape for a
+// prompt that does not fit the model's context window, so clients can tell it
+// apart from other rejected requests (for example to compact and resend).
+func writeOpenAIContextLengthExceededError(c *gin.Context, statusCode int, message string) {
+	c.JSON(statusCode, gin.H{
+		"error": gin.H{
+			"type":    "invalid_request_error",
+			"code":    "context_length_exceeded",
+			"message": message,
+		},
+	})
+}
+
 func writeOpenAIUpstreamClientError(c *gin.Context, statusCode int, body []byte, upstreamMsg string) {
 	errorPayload := gin.H{"type": openAIUpstreamClientErrorFallbackType}
 	if errType := strings.TrimSpace(gjson.GetBytes(body, "error.type").String()); errType != "" {
@@ -87,4 +101,23 @@ func openAIContextWindowErrorBody(message string) gin.H {
 			"message": message,
 		},
 	}
+}
+
+// openAIContextWindowBodyWithCode 保证上下文超限错误体带有 error.code。
+//
+// 上游已给出 error.code（无论取值）时原样返回，由结构化信封按自己的规则保留或
+// 丢弃；只有上游完全没给 code 时才补上标准的 context_length_exceeded，让客户端
+// 与下游网关始终能据此识别。body 不是带 error 对象的 JSON 时换成只含 code 的最小体。
+func openAIContextWindowBodyWithCode(body []byte) []byte {
+	if gjson.GetBytes(body, "error.code").Exists() {
+		return body
+	}
+	if !gjson.ValidBytes(body) || !gjson.GetBytes(body, "error").IsObject() {
+		return []byte(`{"error":{"code":"` + openAIContextLengthExceededCode + `"}}`)
+	}
+	out, err := sjson.SetBytes(body, "error.code", openAIContextLengthExceededCode)
+	if err != nil {
+		return body
+	}
+	return out
 }

@@ -19,6 +19,11 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return response, err
 		}
 	}
+	// Compress only what goes over the wire, after every step that reads or
+	// rewrites the body (including plugins) has run.
+	if err := applyCodexRequestCompression(request, account); err != nil {
+		return nil, err
+	}
 	// fork：Codex 传输层指纹（Chrome ClientHello + HTTP/2 + 每请求一连接，仿 CPA），账号级 opt-in。
 	// 只换传输层；请求头/体/身份与插件优先级不变。
 	if account.IsCodexChromeH2Transport() {
