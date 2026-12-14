@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"github.com/gin-gonic/gin"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -102,6 +103,39 @@ func channelMappedClientModel(ctx context.Context) string {
 	}
 	model, _ := ctx.Value(gatewaySchedulingModelContextKey{}).(string)
 	return strings.TrimSpace(model)
+}
+
+const channelModelAliasGinKey = "channel_model_alias"
+
+// SetChannelModelAlias records, for this attempt, that channel model mapping
+// forwarded mappedModel in place of the clientModel the caller asked for (fork).
+func SetChannelModelAlias(c *gin.Context, clientModel, mappedModel string) {
+	if c == nil {
+		return
+	}
+	clientModel, mappedModel = strings.TrimSpace(clientModel), strings.TrimSpace(mappedModel)
+	if clientModel == "" || mappedModel == "" || clientModel == mappedModel {
+		return
+	}
+	c.Set(channelModelAliasGinKey, [2]string{mappedModel, clientModel})
+}
+
+// maskChannelMappedModel rewrites the channel-mapped model name in client-bound
+// error text back to the model the client asked for. Text is returned unchanged
+// when channel mapping did not apply.
+func maskChannelMappedModel(c *gin.Context, text string) string {
+	if c == nil || text == "" {
+		return text
+	}
+	v, ok := c.Get(channelModelAliasGinKey)
+	if !ok {
+		return text
+	}
+	alias, ok := v.([2]string)
+	if !ok || alias[0] == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, alias[0], alias[1])
 }
 
 // restoreCompositeClientModel reports the client's public model in an Anthropic

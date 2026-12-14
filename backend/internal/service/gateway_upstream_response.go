@@ -480,7 +480,7 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 			}
 			writeGatewayErrorResponse(c, http.StatusBadRequest, errType, message)
 		} else {
-			c.Data(http.StatusBadRequest, "application/json", body)
+			c.Data(http.StatusBadRequest, "application/json", []byte(maskChannelMappedModel(c, string(body))))
 		}
 		summary := upstreamMsg
 		if summary == "" {
@@ -655,6 +655,7 @@ func gatewaySSEStarted(c *gin.Context) bool {
 // A concurrency or user-message queue may have already flushed a keepalive.
 // In that case the HTTP status is fixed, and a JSON body would be lost by SSE clients.
 func writeGatewayErrorResponse(c *gin.Context, status int, errType, message string) {
+	message = maskChannelMappedModel(c, message)
 	payload := gin.H{
 		"type": "error",
 		"error": gin.H{
