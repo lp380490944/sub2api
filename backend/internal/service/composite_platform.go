@@ -81,12 +81,27 @@ func RequestedPublicModelFromContext(ctx context.Context) (string, bool) {
 func compositeClientModel(ctx context.Context, fallback string) string {
 	publicModel, ok := RequestedPublicModelFromContext(ctx)
 	if !ok {
+		// fork: 渠道级模型映射改写了转发模型时，响应同样报告客户端请求的模型名。
+		if clientModel := channelMappedClientModel(ctx); clientModel != "" {
+			return clientModel
+		}
 		return fallback
 	}
 	if upstreamModel, ok := ResolvedUpstreamModelFromContext(ctx); !ok || upstreamModel == publicModel {
 		return fallback
 	}
 	return publicModel
+}
+
+// channelMappedClientModel returns the model the client asked for when channel
+// model mapping rewrote it for this attempt (fork), and "" otherwise. The handler
+// records it via WithGatewaySchedulingModel only when the mapping matched.
+func channelMappedClientModel(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	model, _ := ctx.Value(gatewaySchedulingModelContextKey{}).(string)
+	return strings.TrimSpace(model)
 }
 
 // restoreCompositeClientModel reports the client's public model in an Anthropic
