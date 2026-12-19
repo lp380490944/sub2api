@@ -1841,7 +1841,9 @@ func TestGatewayService_AnthropicAPIKeyPassthrough_Non2xxRecordsOllamaActivity(t
 
 func TestOpus55RejectsUnsupportedParametersBeforeMimicry(t *testing.T) {
 	for _, typ := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
-		for _, field := range []string{`"thinking":{"type":"disabled"}`, `"thinking":{"type":"enabled","budget_tokens":1024}`, `"tool_choice":{"type":"any"}`, `"tool_choice":{"type":"tool","name":"lookup"}`} {
+		// fork: thinking.type=enabled is no longer rejected here; it is adapted
+		// to adaptive (see adaptParsedThinkingToClaude55 and its tests).
+		for _, field := range []string{`"thinking":{"type":"disabled"}`, `"tool_choice":{"type":"any"}`, `"tool_choice":{"type":"tool","name":"lookup"}`} {
 			for _, count := range []bool{false, true} {
 				rec := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(rec)
@@ -1883,9 +1885,12 @@ func TestOpus55ThinkingDefaultPreservesSignedHistory(t *testing.T) {
 }
 
 func TestSonnet55RejectsUnsupportedParametersBeforeMimicry(t *testing.T) {
+	// fork: plain disabled / enabled are no longer rejected; they are adapted to
+	// between_tools / adaptive (see adaptParsedThinkingToClaude55 and its
+	// tests). A disabled request whose adapted form is still invalid stays 400.
 	fields := []string{
-		`"thinking":{"type":"disabled"}`,
-		`"thinking":{"type":"enabled","budget_tokens":1024}`,
+		`"thinking":{"type":"disabled"},"output_config":{"effort":"xhigh"}`,
+		`"thinking":{"type":"disabled","display":"summarized"}`,
 		`"thinking":{"type":"between_tools"},"output_config":{"effort":"xhigh"}`,
 		`"thinking":{"type":"between_tools","display":"summarized"}`,
 		`"tool_choice":{"type":"any"}`,

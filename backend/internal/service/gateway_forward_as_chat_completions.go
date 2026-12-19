@@ -65,7 +65,10 @@ func (s *GatewayService) ForwardAsChatCompletions(
 			mappedModel = normalized
 		}
 	}
-	if err := validateClaude55Request(body, mappedModel); err != nil {
+	// fork: the converter derives the thinking mode from reasoning effort and
+	// never forwards the client's thinking field, so a pre-5.5 mode there is
+	// judged as its nearest accepted equivalent instead of being rejected.
+	if err := validateClaude55Request(adaptThinkingToClaude55(body, mappedModel), mappedModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}

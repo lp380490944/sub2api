@@ -66,7 +66,10 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	// Resolve the mapped model before choosing its thinking/tool protocol.
 	billingModel := resolveOpenAIForwardModel(account, originalModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
-	if err := validateClaude55Request(body, upstreamModel); err != nil {
+	// fork: the converter derives the thinking mode from reasoning effort and
+	// never forwards the client's thinking field, so a pre-5.5 mode there is
+	// judged as its nearest accepted equivalent instead of being rejected.
+	if err := validateClaude55Request(adaptThinkingToClaude55(body, upstreamModel), upstreamModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
